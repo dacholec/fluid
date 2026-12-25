@@ -1,37 +1,145 @@
 package fluid;
 
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.Options;
-import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 public class MenuScreen extends Screen {
-    public MenuScreen() { super(Component.literal("fluid")); }
+    private record Mod(String cat, String name, int own, OptionInstance<Boolean> van) {
+        boolean on() { return van == null ? Fluid.on[own] : van.get(); }
+    }
+
+    private static final String[] CATS = {"Wszystkie", "HUD", "Gracz", "Widok", "Czat"};
+    private static int cat = 0;
+    private final List<Mod> mods = new ArrayList<>();
+    private final long opened = System.currentTimeMillis();
+    private double scroll, target;
+    private int x, y, w, h;
+
+    public MenuScreen() {
+        super(Component.literal("fluid"));
+        Options o = Minecraft.getInstance().options;
+        String[] own = "Licznik FPS,Koordynaty,Kierunek,Zegar,Ping,CPS,Klawisze WASD,Trwałość przedmiotu,Trwałość zbroi,Pamięć RAM,Spotify,Dzień gry,Prędkość,Poziom światła,Auto sprint,Zoom (C),Cień tekstu,Tło HUD,Tęczowy kolor,HUD po prawej".split(",");
+        for (int i = 0; i < own.length; i++) mods.add(new Mod(i == 14 ? "Gracz" : i == 15 ? "Widok" : "HUD", own[i], i, null));
+        add("Gracz", "Auto skok", o.autoJump());
+        add("Gracz", "Kucanie przełączane", o.toggleCrouch());
+        add("Widok", "Kołysanie widoku", o.bobView());
+        add("Widok", "Cienie mobów", o.entityShadows());
+        add("Widok", "VSync", o.enableVsync());
+        add("Widok", "Bez błysków piorunów", o.hideLightningFlash());
+        add("Widok", "Ciemny ekran startowy", o.darkMojangStudiosBackground());
+        add("Widok", "Ikona zapisu", o.showAutosaveIndicator());
+        add("Widok", "Mniej danych F3", o.reducedDebugInfo());
+        add("Czat", "Napisy dźwięków", o.showSubtitles());
+        add("Czat", "Kolory czatu", o.chatColors());
+        add("Czat", "Linki na czacie", o.chatLinks());
+        add("Czat", "Tło tylko czatu", o.backgroundForChatOnly());
+    }
+
+    private void add(String c, String n, OptionInstance<Boolean> v) { mods.add(new Mod(c, n, -1, v)); }
+
+    private List<Mod> shown() {
+        return mods.stream().filter(m -> cat == 0 || m.cat.equals(CATS[cat])).toList();
+    }
+
+    private static void round(GuiGraphics g, int x, int y, int w, int h, int c) {
+        g.fill(x + 3, y, x + w - 3, y + 1, c);
+        g.fill(x + 1, y + 1, x + w - 1, y + 3, c);
+        g.fill(x, y + 3, x + w, y + h - 3, c);
+        g.fill(x + 1, y + h - 3, x + w - 1, y + h - 1, c);
+        g.fill(x + 3, y + h - 1, x + w - 3, y + h, c);
+    }
+
+    private static boolean in(double mx, double my, int x, int y, int w, int h) {
+        return mx >= x && mx < x + w && my >= y && my < y + h;
+    }
 
     @Override
     protected void init() {
-        Options o = Minecraft.getInstance().options;
-        String[] own = {"Licznik FPS","Koordynaty","Kierunek","Zegar","Ping","CPS","Klawisze WASD","Trwałość przedmiotu","Trwałość zbroi","Pamięć RAM","Spotify","Dzień gry","Prędkość","Poziom światła","Auto sprint","Zoom (C)","Cień tekstu","Tło HUD","Tęczowy kolor","HUD po prawej"};
-        String[] vanillaNames = {"Kołysanie widoku","Napisy dźwięków","Auto skok","Cienie mobów","VSync","Kucanie przełączane","Bez błysków piorunów","Kolory czatu","Linki na czacie","Ciemny ekran startowy","Tło tylko czatu","Ikona zapisu","Mniej danych F3"};
-        List<OptionInstance<Boolean>> vanilla = List.of(o.bobView(),o.showSubtitles(),o.autoJump(),o.entityShadows(),o.enableVsync(),o.toggleCrouch(),o.hideLightningFlash(),o.chatColors(),o.chatLinks(),o.darkMojangStudiosBackground(),o.backgroundForChatOnly(),o.showAutosaveIndicator(),o.reducedDebugInfo());
-        for (int i = 0; i < 33; i++) {
-            final int n = i;
-            String name = n < 20 ? own[n] : vanillaNames[n - 20];
-            java.util.function.BooleanSupplier get = () -> n < 20 ? Fluid.on[n] : vanilla.get(n - 20).get();
-            int w = Math.min(130, width / 3 - 6);
-            addRenderableWidget(Button.builder(label(name, get.getAsBoolean()), b -> {
-                if (n < 20) { Fluid.on[n] = !Fluid.on[n]; Fluid.save(); }
-                else { vanilla.get(n - 20).set(!get.getAsBoolean()); o.save(); }
-                b.setMessage(label(name, get.getAsBoolean()));
-            }).bounds(width / 2 + (n % 3 - 1) * (w + 4) - w / 2, 6 + n / 3 * ((height - 12) / 11), w, Math.min(20, (height - 12) / 11 - 1)).build());
-        }
+        w = Math.min(420, width - 20);
+        h = Math.min(250, height - 20);
+        x = (width - w) / 2;
+        y = (height - h) / 2;
     }
 
-    private static Component label(String name, boolean v) {
-        return Component.literal((v ? "§a● §r" : "§8● §r") + name);
+    @Override
+    public void render(GuiGraphics g, int mx, int my, float delta) {
+        float t = Math.min(1f, (System.currentTimeMillis() - opened) / 250f);
+        float ease = 1 - (1 - t) * (1 - t) * (1 - t);
+        scroll += (target - scroll) * 0.25;
+        g.pose().pushMatrix();
+        g.pose().translate(0f, (1 - ease) * 40f);
+
+        round(g, x, y, w, h, 0xE6101018);
+        g.drawString(font, "fluid client", x + 12, y + 12, 0xFFB79CFF);
+        for (int i = 0; i < CATS.length; i++) {
+            int cy = y + 34 + i * 20;
+            if (i == cat) round(g, x + 6, cy, 98, 18, 0x50966EFF);
+            else if (in(mx, my, x + 6, cy, 98, 18)) round(g, x + 6, cy, 98, 18, 0x20FFFFFF);
+            g.drawString(font, CATS[i], x + 14, cy + 5, 0xFFFFFFFF);
+        }
+
+        // karta Spotify
+        int sy = y + h - 62;
+        round(g, x + 6, sy, 98, 56, 0x30966EFF);
+        String song = Spotify.song;
+        int off = Math.max(0, font.width(song) - 86);
+        int move = off == 0 ? 0 : (int) Math.min(off, Math.max(0, (System.currentTimeMillis() / 40) % (off + 60) - 30));
+        g.enableScissor(x + 12, sy, x + 98, sy + 24);
+        g.drawString(font, song, x + 12 - move, sy + 8, 0xFFFFFFFF);
+        g.disableScissor();
+        String[] btn = {"⏮", "⏯", "⏭"};
+        for (int i = 0; i < 3; i++) {
+            round(g, x + 14 + i * 29, sy + 30, 24, 18, in(mx, my, x + 14 + i * 29, sy + 30, 24, 18) ? 0x80966EFF : 0x30FFFFFF);
+            g.drawCenteredString(font, btn[i], x + 26 + i * 29, sy + 35, 0xFFFFFFFF);
+        }
+
+        int gx = x + 112, cw = (w - 124) / 2;
+        List<Mod> list = shown();
+        g.enableScissor(gx, y + 8, x + w - 6, y + h - 8);
+        for (int i = 0; i < list.size(); i++) {
+            Mod m = list.get(i);
+            int cx = gx + i % 2 * (cw + 6), cy = y + 8 + i / 2 * 34 - (int) scroll;
+            round(g, cx, cy, cw, 30, in(mx, my, cx, cy, cw, 30) ? 0x40FFFFFF : 0x18FFFFFF);
+            g.drawString(font, m.name, cx + 8, cy + 6, m.on() ? 0xFFB79CFF : 0xFFFFFFFF);
+            g.drawString(font, m.on() ? "włączone" : "wyłączone", cx + 8, cy + 18, 0xFF888899);
+        }
+        g.disableScissor();
+        g.pose().popMatrix();
+    }
+
+    @Override
+    public boolean mouseClicked(MouseButtonEvent e, boolean dbl) {
+        double mx = e.x(), my = e.y();
+        for (int i = 0; i < CATS.length; i++)
+            if (in(mx, my, x + 6, y + 34 + i * 20, 98, 18)) { cat = i; scroll = target = 0; return true; }
+        int[] keys = {0xB1, 0xB3, 0xB0};
+        for (int i = 0; i < 3; i++)
+            if (in(mx, my, x + 14 + i * 29, y + h - 32, 24, 18)) { Spotify.key(keys[i]); return true; }
+        List<Mod> list = shown();
+        int gx = x + 112, cw = (w - 124) / 2;
+        for (int i = 0; i < list.size(); i++) {
+            Mod m = list.get(i);
+            if (in(mx, my, x, y + 8, w, h - 16) && in(mx, my, gx + i % 2 * (cw + 6), y + 8 + i / 2 * 34 - (int) scroll, cw, 30)) {
+                if (m.van == null) { Fluid.on[m.own] = !Fluid.on[m.own]; Fluid.save(); }
+                else { m.van.set(!m.van.get()); Minecraft.getInstance().options.save(); }
+                return true;
+            }
+        }
+        return super.mouseClicked(e, dbl);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mx, double my, double sx, double sy) {
+        int max = Math.max(0, (shown().size() + 1) / 2 * 34 - (h - 16));
+        target = Math.max(0, Math.min(max, target - sy * 34));
+        return true;
     }
 
     @Override
